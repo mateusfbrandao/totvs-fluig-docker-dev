@@ -20,6 +20,7 @@ services:
         - FLUIG_DB_NAME=${FLUIG_DB_NAME}
         - LS_HOST=${LS_HOST}
         - LS_PORT=${LS_PORT}
+    hostname: fluig-app        
     container_name: fluig-app
     environment:
       TZ: ${TZ}
@@ -30,6 +31,9 @@ services:
         -Dfile.encoding=UTF-8
         -Duser.timezone=${TZ}
         -Djava.net.preferIPv4Stack=true
+        -Djava.rmi.server.hostname=fluig-app
+        -Djboss.bind.address=0.0.0.0
+        -Djboss.bind.address.management=0.0.0.0
     ulimits:
       nofile:
         soft: 65000
@@ -88,6 +92,18 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+
+  adminer:
+    image: adminer:latest
+    container_name: fluig-adminer
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      TZ: ${TZ}
+      ADMINER_DEFAULT_SERVER: mysql
+    networks:
+      - fluigNetwork
 
   mailpit:
     image: axllent/mailpit:latest
