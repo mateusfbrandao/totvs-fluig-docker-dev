@@ -47,11 +47,10 @@ services:
         max-size: "50m"
         max-file: "3"
     ports:
-      - 8080:8080
-      # Em ambiente de produção, evite expor portas administrativas e serviços internos
-      # O Apache Solr (8983) e o Node (7777/8000) podem conversar na rede interna do Docker
-      # - 8983:8983
-      # - 9990:9990
+      - 8080:8080 # web
+      - 9021:9021 # ftp
+      - 7777:7777 # real-time/node
+      - 8983:8983 # solr
     networks:
       - fluigNetwork
     depends_on:
