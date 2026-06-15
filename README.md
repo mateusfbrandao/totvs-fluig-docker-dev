@@ -105,6 +105,18 @@ http://localhost:8080
 ```
 *(Substitua `localhost` pelo IP do seu Docker Host, se estiver acessando de outra máquina).*
 
+#### 🔑 Primeiro Acesso e Configuração Inicial 
+Ao acessar a plataforma pela primeira vez, faça o login com as credenciais administrativas padrão:
+
+- Usuário: wcmadmin 
+- Senha: adm
+
+Durante o assistente de configuração (Setup) inicial da Empresa, preencha com atenção os seguintes dados vitais para o funcionamento no Docker: 
+	- **Diretório do Volume:** /opt/fluig-volume (Este é o caminho interno do container mapeado para não perder os documentos físicos). 
+	- **Servidor de E-mail:** Para interceptar e testar os e-mails da plataforma de forma segura, aponte as configurações de SMTP para o container do Mailpit. Utilize o Host/Servidor mailpit na porta 1025.
+
+Você pode acessar a caixa de entrada do Mailpit pelo navegador na porta mapeada: http://localhost:8024
+
 ### 🕵️ Logs e Troubleshooting
 
 Para acompanhar o processo de inicialização, identificar se a aplicação já subiu ou debugar possíveis erros de conexão com o banco de dados, utilize o comando de logs do Docker:
