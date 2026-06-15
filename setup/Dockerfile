@@ -47,15 +47,16 @@ RUN apt-get update && \
     fontconfig \
     gettext-base \
     wget \
+    locales \
     vim \
     libfreetype6 \
     ca-certificates \
     openjdk-11-jdk \
     && update-ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
     && echo $TZ > /etc/timezone \
     && locale-gen pt_BR.UTF-8 \
+    && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
 # Instala MySQL Connector
@@ -68,27 +69,25 @@ RUN wget --no-check-certificate --user-agent="Mozilla/5.0" \
 # Copia o contexto atual (config, installer, etc) para um diretório de build
 COPY . /tmp/build
 
-# Verifica se o fluig-installer.jar existe na pasta copiada. Caso não, faz o download.
+# Verifica se o instalador existe, faz o download se necessário, processa o template,
+# instala o fluig e limpa os arquivos temporários em uma única camada.
 RUN if [ ! -f "/tmp/build/installer/fluig-installer.jar" ]; then \
         echo "Instalador local não encontrado. Baixando da URL..." && \
         mkdir -p /tmp/build/installer && \
         curl -k -A "Mozilla/5.0" -L "${FLUIG_URL}" -o /tmp/build/fluig.zip && \
         unzip -q /tmp/build/fluig.zip -d /tmp/build/installer && \
         rm /tmp/build/fluig.zip; \
-    else \
-        echo "Instalador local encontrado! Pulando o download."; \
-    fi
-
-# Processa o template, instala o fluig e limpa os arquivos temporários em uma única camada para evitar deixar arquivos sensíveis no histórico do Docker. Também ajusta a configuração do WildFly para aceitar conexões de qualquer endereço e garante que o script de inicialização tenha permissão de execução.
-RUN envsubst < /tmp/build/config/install.conf.template > /tmp/build/install.conf && \
+    else echo "Instalador local encontrado! Pulando o download."; fi && \
+    envsubst < /tmp/build/config/install.conf.template > /tmp/build/install.conf && \
     chmod -R +x /tmp/build/installer/ && \
     cd /tmp/build/installer && \
     chmod +x ./jdk-64/bin/java && \
     ./jdk-64/bin/java -cp fluig-installer.jar com.fluig.install.ExecuteInstall /tmp/build/install.conf > /tmp/install.log && \    
     sed -i 's#<inet-address .*#<any-address/>#g' /opt/fluig/appserver/standalone/configuration/standalone.xml && \
     cd /opt/fluig && \
-    rm -rf /tmp/build
-RUN echo "alias log='tail -f /opt/fluig/appserver/standalone/log/server.log'" >> /root/.bashrc;
+    rm -rf /tmp/build && \
+    echo "alias log='tail -f /opt/fluig/appserver/standalone/log/server.log'" >> /root/.bashrc
+
 # Configura os scripts de inicialização para o Fluig e RealTime, e garante que o Node.js tenha permissão de execução
 RUN cd /opt/fluig/appserver/bin/service && \    
     cp wildfly-init-debian.sh /etc/init.d/fluig && \
