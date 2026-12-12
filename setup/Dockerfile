@@ -1,11 +1,15 @@
-FROM ubuntu:24.04
+# syntax=docker/dockerfile:1
 
-ENV FLUIG_URL="https://download.totvs.com/DownloadCentral/DownloadCentral?file=%2FFTPTOTVSTECNOLOGIA%2FTECNOLOGIA%2FMIDIA%2FFLUIG%2FFLUIG-2.0.0-260609-LINUX64.ZIP&bro=true"
-ENV DEBIAN_FRONTEND=noninteractive
-# Exporte-os para que o envsubst os veja
-ARG TZ
+# -----------------------------------------------------------------------------
+# Builder: instala o Fluig com a JDK empacotada e prepara o overlay de runtime.
+# O instalador permanece neste estágio e não entra na imagem final.
+# -----------------------------------------------------------------------------
+FROM ubuntu:26.04 AS builder
+
+ARG TZ=America/Bahia
 ARG INSTALL_NODE
 ARG INSTALL_SOLR
+ARG SOLR_JDK
 ARG JAVA_XMS
 ARG JAVA_XMX
 ARG FLUIG_DB_USER
@@ -15,98 +19,153 @@ ARG FLUIG_DB_PORT
 ARG FLUIG_DB_NAME
 ARG LS_HOST
 ARG LS_PORT
-# 2. Transfere os valores de ARG para ENV para o envsubst conseguir ler
-ENV TZ=$TZ
-ENV INSTALL_NODE=$INSTALL_NODE
-ENV INSTALL_SOLR=$INSTALL_SOLR
-ENV JAVA_XMS=$JAVA_XMS
-ENV JAVA_XMX=$JAVA_XMX
-ENV FLUIG_DB_USER=$FLUIG_DB_USER
-ENV FLUIG_DB_PASS=$FLUIG_DB_PASS
-ENV FLUIG_DB_HOST=$FLUIG_DB_HOST
-ENV FLUIG_DB_PORT=$FLUIG_DB_PORT
-ENV FLUIG_DB_NAME=$FLUIG_DB_NAME
-ENV LS_HOST=$LS_HOST
-ENV LS_PORT=$LS_PORT
-ENV LANG=pt_BR.UTF-8
-ENV LANGUAGE=pt_BR:pt:en
-ENV LC_ALL=pt_BR.UTF-8
-ENV JAVA_TOOL_OPTIONS="-Duser.timezone=$TZ"
 
-WORKDIR /opt/fluig
+ENV FLUIG_URL="https://download.totvs.com/DownloadCentral/DownloadCentral?file=%2FFTPTOTVSTECNOLOGIA%2FTECNOLOGIA%2FMIDIA%2FFLUIG%2FFLUIG-2.0.0-261208-LINUX64.ZIP&bro=true" \
+    DEBIAN_FRONTEND=noninteractive \
+    TZ=$TZ \
+    INSTALL_NODE=$INSTALL_NODE \
+    INSTALL_SOLR=$INSTALL_SOLR \
+    SOLR_JDK=$SOLR_JDK \
+    JAVA_XMS=$JAVA_XMS \
+    JAVA_XMX=$JAVA_XMX \
+    FLUIG_DB_USER=$FLUIG_DB_USER \
+    FLUIG_DB_PASS=$FLUIG_DB_PASS \
+    FLUIG_DB_HOST=$FLUIG_DB_HOST \
+    FLUIG_DB_PORT=$FLUIG_DB_PORT \
+    FLUIG_DB_NAME=$FLUIG_DB_NAME \
+    LS_HOST=$LS_HOST \
+    LS_PORT=$LS_PORT \
+    LANG=pt_BR.UTF-8 \
+    LANGUAGE=pt_BR:pt:en \
+    LC_ALL=pt_BR.UTF-8 \
+    JAVA_TOOL_OPTIONS="-Duser.timezone=$TZ"
 
-# Copia o script da pasta local para dentro do container
+WORKDIR /tmp/build
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        unzip \
+        tzdata \
+        locales \
+        gettext-base && \
+    ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && \
+    echo "$TZ" > /etc/timezone && \
+    locale-gen pt_BR.UTF-8 && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /usr/share/java && \
+    curl -fsSL \
+      https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/8.4.0/mysql-connector-j-8.4.0.jar \
+      -o /usr/share/java/mysql-connector-j-8.4.0.jar && \
+    chmod 644 /usr/share/java/mysql-connector-j-8.4.0.jar
+
+COPY installer/ /tmp/build/installer/
+COPY config/ /tmp/build/config/
+
+RUN set -eu; \
+    if [ ! -f /tmp/build/installer/fluig-installer.jar ]; then \
+        echo "Instalador local não encontrado. Baixando da URL..."; \
+        mkdir -p /tmp/build/installer; \
+        curl -k -A "Mozilla/5.0" -L "${FLUIG_URL}" -o /tmp/build/fluig.zip; \
+        unzip -q /tmp/build/fluig.zip -d /tmp/build/installer; \
+        rm -f /tmp/build/fluig.zip; \
+    else \
+        echo "Instalador local encontrado! Pulando o download."; \
+    fi; \
+    test -x /tmp/build/installer/jdk-64/bin/java || chmod +x /tmp/build/installer/jdk-64/bin/java; \
+    envsubst < /tmp/build/config/install.conf.template > /tmp/build/install.conf; \
+    cd /tmp/build/installer; \
+    ./jdk-64/bin/java -cp fluig-installer.jar com.fluig.install.ExecuteInstall /tmp/build/install.conf | tee /tmp/install.log; \
+    test -x /opt/fluig/jdk-64/bin/java; \
+    test -f /opt/fluig/appserver/standalone/configuration/standalone.xml; \
+    sed -i 's#<inet-address .*#<any-address/>#g' /opt/fluig/appserver/standalone/configuration/standalone.xml; \
+    if [ ! -f /etc/init.d/fluig ]; then \
+        cp /opt/fluig/appserver/bin/service/wildfly-init-debian.sh /etc/init.d/fluig; \
+    fi; \
+    chmod 755 /etc/init.d/fluig; \
+    if [ "${INSTALL_NODE}" = "true" ]; then \
+        if [ ! -f /etc/init.d/fluig_RealTime ] && [ -f /opt/fluig/node/fluig_RealTime ]; then \
+            cp /opt/fluig/node/fluig_RealTime /etc/init.d/fluig_RealTime; \
+        fi; \
+        chmod 755 /etc/init.d/fluig_RealTime /opt/fluig/node/bin/node /opt/fluig/node/bin/npm; \
+    fi; \
+    if [ -f /etc/init.d/fluig_Indexer ]; then \
+        chmod 755 /etc/init.d/fluig_Indexer; \
+    fi; \
+    rm -f /opt/fluig/solr.zip /opt/fluig/apache-cxf.zip /opt/fluig/openoffice.zip; \
+    find /opt/fluig -maxdepth 1 -type f -name '*.zip' -delete; \
+    rm -rf /opt/fluig/jdk-64/jmods /opt/fluig/jdk-64/man /opt/fluig/jdk-64/lib/src.zip; \
+    rm -rf /opt/fluig/node/include; \
+    rm -rf /opt/fluig/appserver/docs; \
+    rm -rf /opt/fluig/apache-cxf/docs /opt/fluig/apache-cxf/samples; \
+    if [ -d /opt/fluig/OpenOffice-linux-64 ]; then \
+        find /opt/fluig/OpenOffice-linux-64 -type d -name help -prune -exec rm -rf {} +; \
+        rm -rf /opt/fluig/OpenOffice-linux-64/readmes \
+               /opt/fluig/OpenOffice-linux-64/licenses \
+               /opt/fluig/OpenOffice-linux-64/uninstalldata; \
+    fi; \
+    mkdir -p /runtime-fs/etc/init.d /runtime-fs/etc/default /runtime-fs/etc/systemd/system /runtime-fs/usr/share/java; \
+    cp -a /etc/init.d/fluig* /runtime-fs/etc/init.d/ 2>/dev/null || true; \
+    cp -a /etc/default/fluig* /runtime-fs/etc/default/ 2>/dev/null || true; \
+    cp -a /etc/systemd/system/fluig* /runtime-fs/etc/systemd/system/ 2>/dev/null || true; \
+    cp -a /usr/share/java/mysql-connector-j-8.4.0.jar /runtime-fs/usr/share/java/; \
+    rm -rf /tmp/build /tmp/install.log
+
+# -----------------------------------------------------------------------------
+# Runtime: Ubuntu enxuto + Fluig instalado. Sem instalador, sem OpenJDK do apt.
+# -----------------------------------------------------------------------------
+FROM ubuntu:26.04
+
+ARG TZ=America/Bahia
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    TZ=$TZ \
+    LANG=pt_BR.UTF-8 \
+    LANGUAGE=pt_BR:pt:en \
+    LC_ALL=pt_BR.UTF-8 \
+    JAVA_HOME=/opt/fluig/jdk-64 \
+    PATH="/opt/fluig/jdk-64/bin:${PATH}" \
+    JAVA_TOOL_OPTIONS="-Duser.timezone=$TZ"
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        tzdata \
+        locales \
+        fontconfig \
+        fonts-dejavu-core \
+        libfreetype6 \
+        libaio1t64 \
+        init-system-helpers \
+        lsb-base \
+        lsof \
+        procps \
+        psmisc \
+        libx11-6 \
+        libxext6 \
+        libsm6 \
+        libice6 \
+        libcups2t64 && \
+    ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && \
+    echo "$TZ" > /etc/timezone && \
+    locale-gen pt_BR.UTF-8 && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /opt/fluig /opt/fluig
+COPY --from=builder /runtime-fs/ /
 COPY --chmod=755 ./start-fluig.sh /usr/local/bin/start-fluig
 
-# Instala dependências
-RUN apt-get update && \
-    apt-get install -y \
-    curl \
-    unzip \
-    tzdata \
-    fontconfig \
-    gettext-base \
-    wget \
-    locales \
-    vim \
-    libfreetype6 \
-    ca-certificates \
-    openjdk-11-jdk \
-    && update-ca-certificates \
-    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
-    && echo $TZ > /etc/timezone \
-    && locale-gen pt_BR.UTF-8 \
-    && rm -rf /var/lib/apt/lists/* \
-    && apt-get clean
+RUN mkdir -p /opt/fluig-volume && \
+    chmod 777 /opt/fluig-volume && \
+    echo "alias log='tail -f /opt/fluig/appserver/standalone/log/server.log'" >> /root/.bashrc && \
+    chmod 755 /etc/init.d/fluig && \
+    if [ -f /etc/init.d/fluig_Indexer ]; then chmod 755 /etc/init.d/fluig_Indexer; fi && \
+    if [ -f /etc/init.d/fluig_RealTime ]; then chmod 755 /etc/init.d/fluig_RealTime; fi && \
+    test -x /opt/fluig/jdk-64/bin/java && \
+    test -f /opt/fluig/appserver/standalone/configuration/standalone.xml
 
-# Instala MySQL Connector
-RUN wget --no-check-certificate --user-agent="Mozilla/5.0" \
-    https://downloads.mysql.com/archives/get/p/3/file/mysql-connector-j_8.4.0-1ubuntu24.04_all.deb \
-    -O /tmp/mysql-connector.deb && \
-    dpkg -i /tmp/mysql-connector.deb && \
-    rm /tmp/mysql-connector.deb
-
-# Copia o contexto atual (config, installer, etc) para um diretório de build
-COPY . /tmp/build
-
-# Verifica se o instalador existe, faz o download se necessário, processa o template,
-# instala o fluig e limpa os arquivos temporários em uma única camada.
-RUN if [ ! -f "/tmp/build/installer/fluig-installer.jar" ]; then \
-        echo "Instalador local não encontrado. Baixando da URL..." && \
-        mkdir -p /tmp/build/installer && \
-        curl -k -A "Mozilla/5.0" -L "${FLUIG_URL}" -o /tmp/build/fluig.zip && \
-        unzip -q /tmp/build/fluig.zip -d /tmp/build/installer && \
-        rm /tmp/build/fluig.zip; \
-    else echo "Instalador local encontrado! Pulando o download."; fi && \
-    envsubst < /tmp/build/config/install.conf.template > /tmp/build/install.conf && \
-    chmod -R +x /tmp/build/installer/ && \
-    cd /tmp/build/installer && \
-    chmod +x ./jdk-64/bin/java && \
-    ./jdk-64/bin/java -cp fluig-installer.jar com.fluig.install.ExecuteInstall /tmp/build/install.conf > /tmp/install.log && \    
-    sed -i 's#<inet-address .*#<any-address/>#g' /opt/fluig/appserver/standalone/configuration/standalone.xml && \
-    cd /opt/fluig && \
-    rm -rf /tmp/build && \
-    echo "alias log='tail -f /opt/fluig/appserver/standalone/log/server.log'" >> /root/.bashrc
-
-# Configura os scripts de inicialização para o Fluig e RealTime, e garante que o Node.js tenha permissão de execução
-RUN cd /opt/fluig/appserver/bin/service && \    
-    cp wildfly-init-debian.sh /etc/init.d/fluig && \
-    chmod -R +x /etc/init.d/fluig && \
-    update-rc.d fluig defaults
-    
-RUN if [ "$INSTALL_NODE" = "true" ]; then \ 
-        cd /opt/fluig/node && \
-        cp fluig_RealTime /etc/init.d/fluig_RealTime && \
-        chmod +x /etc/init.d/fluig_RealTime && \
-        update-rc.d fluig_RealTime defaults && \
-        chmod +x /opt/fluig/node/bin/node && \
-        chmod +x /opt/fluig/node/bin/npm && \
-        echo "Node.js instalado e configurado para iniciar com o sistema."; \
-     else \
-        echo "Node.js não será instalado. Pulando configuração de RealTime."; \
-    fi
-
-# Configura o diretório de volume para o Fluig
-RUN mkdir -p /opt/fluig-volume && chmod 777 /opt/fluig-volume
+WORKDIR /opt/fluig
 
 CMD ["start-fluig"]

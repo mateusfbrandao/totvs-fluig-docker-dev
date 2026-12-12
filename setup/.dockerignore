@@ -1,0 +1,6 @@
+*
+!start-fluig.sh
+!config/
+!config/**
+!installer/
+!installer/**

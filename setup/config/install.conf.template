@@ -4,7 +4,7 @@
 #Diretorio onde o fluig sera instalado. Usar duas barras (\\) como separador de pastas no windows.
 INSTALL_PATH=/opt/fluig
 #IP ou Host do servidor
-server_name=127.0.0.1
+server_name=fluig-app
 #Porta para o servidor web
 server_port=8080
 #Tamanho minimo da memoria alocada para o fluig
@@ -14,7 +14,7 @@ server_memory_heapMaxSize=${JAVA_XMX}
 #Tamanho dos POOLs de EJBs
 server_pool_EJBPoolSize=30
 #URL de acesso ao fluig
-server_accessUrl=
+server_accessUrl=http://127.0.0.1:8080
 #Habilita/Desabilita os cabecalhos de X-Frame
 server_xframeHeadersEnabled=true
 #Habilita/Desabilita seguranca nos cookies (exige https para habilitar)
@@ -23,6 +23,8 @@ server_secureHeadersEnabled=false
 server_accessConntrolHeadersEnabled=true
 #Habilita/Desabilita a geração de estatísticas do servidor
 server_statisticsEnabled=false
+#Politica de seguranca dos scripts de personalizacao. Valores: safe-only (padrao), disable ou lista de itens separados por virgula (critical,network,file,sql).
+script_class_policy=safe-only
 
 #
 #Banco de Dados
@@ -131,19 +133,19 @@ node_privatePort=8888
 #
 #Solr
 #
-#install.solr=resource_solr_install
+install.solr=${INSTALL_SOLR}
 #url.solr=solr_url
 #solr.remote=solr_remote
 #solr.cloud=solr_cloud
-#solr.jdk=solr_jdk
+solr.jdk=${SOLR_JDK}
 #Indica se os artefatos do indexador serao instalados (true ou false)
 resource_solr_install=${INSTALL_SOLR}
 #URL do servidor de indexacao (geralmente o mesmo do servidor; eg. http://10.0.0.130:8983/solr)
-solr_url=http://localhost:8983/solr
+solr_url=http://127.0.0.1:8983/solr
 #Indica se a instalação será feita para/em ambiente remoto (true ou false)
 solr_remote=false
 #Indica se a instalação será feita para/em ambiente cloud (true ou false)
 solr_cloud=false
 #Indica o caminho da jdk a ser utilizada pelo solr remoto/cloud (opt/java/jdk-64)
-solr_jdk=
+solr_jdk=${SOLR_JDK}
 

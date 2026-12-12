@@ -1,145 +1,196 @@
-# TOTVS Fluig - Docker DEV
+# TOTVS Fluig — Docker DEV
 
-Este repositório contém a infraestrutura como código (Dockerfile e scripts associados) para criar uma imagem Docker base contendo a instalação automatizada da plataforma **TOTVS Fluig**.
+Stack Docker para instalar e executar o **TOTVS Fluig 2.0.0** em ambiente de desenvolvimento. O repositório não contém o código da plataforma: ele automatiza o instalador Linux, o MySQL e os serviços de apoio.
 
-## 📋 Arquitetura e Componentes
+Este ambiente é para laboratório local. A matriz de portabilidade da TOTVS não lista Docker como cenário homologado.
 
-- **Sistema Operacional Base:** Ubuntu 24.04
-- **Banco de Dados Suportado:** MySQL (Driver JDBC `mysql-connector-j` 9.6.0 pré-instalado).
-- **Java:** Utiliza a versão empacotada localmente do Java (`jdk-64`) para compatibilidade e execução do instalador.
-- **Instalação Dinâmica:** O uso do utilitário `envsubst` permite injetar variáveis de ambiente no arquivo de respostas de instalação (`install.conf.template`), viabilizando a automação (silent install).
-- **Serviços Opcionais:** Suporte condicional à instalação do Node.js para o Fluig RealTime.
+## Stack
 
-## 🚀 Pré-requisitos
+| Serviço | Container | Função |
+|---|---|---|
+| Fluig | `fluig-app` | Plataforma, WildFly, RealTime, Solr e OpenOffice |
+| MySQL 8.4.9 | `fluig-mysql` | Banco da aplicação |
+| Adminer | `fluig-adminer` | Interface web do banco |
+| Mailpit | `fluig-mail` | Captura os e-mails enviados pelo Fluig |
 
-Antes de realizar o build desta imagem, certifique-se de ter:
+A imagem `fluig-base:latest` usa Ubuntu 26.04 em build multi-stage. O instalador fica só no estágio `builder`. O runtime usa a JDK empacotada pelo Fluig em `/opt/fluig/jdk-64`.
 
-1. **Docker** instalado em sua máquina.
-2. Os artefatos do instalador do Fluig posicionados na pasta raiz ou diretório esperado:
-   - `installer/fluig-installer.jar`
-   - Diretório `installer/jdk-64/`
+## Pré-requisitos
 
-   > **Observação:** Caso o diretório `installer` esteja vazio ou o arquivo `fluig-installer.jar` não seja encontrado, o processo de build fará automaticamente o download do instalador a partir do site oficial da TOTVS (FLUIG 2.0.0-260609).
-3. O arquivo de template de instalação: `config/install.conf.template` configurado adequadamente com variáveis de ambiente padrão.
-4. (Opcional) Um script `start-fluig` presente no `PATH` do container (ou copiado junto com os arquivos no Dockerfile), pois ele atua como o entrypoint da aplicação.
+- Docker Engine e Docker Compose
+- 8 GB a 16 GB de RAM livres no host (o compose limita o Fluig a 6 GB)
+- License Server TOTVS acessível em `LS_HOST:LS_PORT`
+- Instalador Linux do Fluig em `setup/installer/`, com:
+  - `fluig-installer.jar`
+  - `jdk-64/`
+  - `packs/`
+  - `wildfly-dist.zip`
+  - `openoffice.zip`
 
-## 🛠️ Como fazer o Build
+Se `setup/installer/fluig-installer.jar` não existir, o build baixa o pacote `FLUIG-2.0.0-261208-LINUX64` da Central de Download da TOTVS.
 
-Você pode construir a imagem passando as variáveis de ambiente necessárias que serão interceptadas pelo template de instalação.
+O instalador não entra no Git. A pasta versionada fica só com `setup/installer/.gitkeep` quando o artefato ainda não foi copiado.
 
-No diretório base do projeto (onde está localizado o `Dockerfile`), execute:
+## Configuração
 
-```bash
-docker build -t fluig-base:latest .
-```
-
-> **Nota:** Caso o `install.conf.template` dependa de variáveis (ex: `$DB_HOST`, `$DB_USER`, `$DB_PASS`), certifique-se de passá-las como `ARG` e `ENV` no Dockerfile, ou utilizar o `--build-arg` conforme aplicável.
-
-## 🎛️ Variáveis de Ambiente
-
-O projeto utiliza um arquivo `.env` para gerenciar as configurações. As principais variáveis são:
-
-- **Configurações de Banco de Dados:** `FLUIG_DB_HOST`, `FLUIG_DB_PORT`, `FLUIG_DB_NAME`, `FLUIG_DB_USER`, `FLUIG_DB_PASS`.
-- **Memória da JVM:** 
-  - `JAVA_XMS`: Memória inicial alocada (ex: `2g`)
-  - `JAVA_XMX`: Memória máxima permitida (ex: `4g`)
-- **License Server:** `LS_HOST` e `LS_PORT` (ex: `5555`) para conexão com o servidor de licenças da TOTVS.
-- **Serviços Adicionais:**
-  - `INSTALL_NODE`: Se `true`, instala e configura o Node.js para o serviço Fluig RealTime.
-  - `INSTALL_SOLR`: Se `true`, prepara o ambiente para o serviço Apache Solr.
-- **Fuso Horário:** `TZ` (ex: `America/Sao_Paulo`) para garantir a data/hora correta nos logs e agendamentos.
-
-**Exemplo de arquivo `.env`:**
-```env
-FLUIG_DB_HOST=meu-mysql-server
-FLUIG_DB_PORT=3306
-FLUIG_DB_NAME=fluig
-FLUIG_DB_USER=fluiguser
-FLUIG_DB_PASS=senha123
-JAVA_XMS=2g
-JAVA_XMX=4g
-LS_HOST=192.168.0.100
-LS_PORT=5555
-INSTALL_NODE=true
-INSTALL_SOLR=false
-TZ=America/Sao_Paulo
-```
-
-## ⚙️ Configurações Importantes Internas
-
-O `Dockerfile` aplica as seguintes modificações após o processo padrão de instalação do Fluig:
-
-- **Liberação de Rede (`standalone.xml`):** O servidor de aplicação nativo é reconfigurado para escutar em todos os endereços IP disponíveis (`<any-address/>`), no lugar de travar no localhost (`127.0.0.1`), permitindo o acesso à plataforma a partir do host do Docker ou por outros containers.
-- **Limpeza:** A pasta `/var/fluig` que continha os artefatos de instalação é removida ao final do processo para manter o tamanho final da imagem reduzido e otimizado.
-
-## ▶️ Como Executar
-
-Após criar a imagem base, você poderá rodar a plataforma Fluig. Por padrão, a aplicação deverá escutar as portas 8080 (HTTP) e adicionais que podem variar da sua instalação.
+Copie o exemplo e ajuste o License Server:
 
 ```bash
-docker run -d \
-  --name fluig-server \
-  -p 8080:8080 \
-  --env-file .env \
-  -v fluig_volume:/opt/fluig-volume \
-  fluig-base:latest
+cp .env.exemplo .env
 ```
 
-> **Atenção:** O fluig consome bastante memória RAM. Recomenda-se ajustar as configurações de memória da JVM no JBoss/Wildfly ou garantir que o Host possua pelo menos 8GB a 16GB de RAM livres para o container.
+Variáveis principais:
 
-### 💾 Persistência de Dados (Volumes)
+| Variável | Uso |
+|---|---|
+| `TZ` | Fuso dos containers |
+| `INSTALL_NODE` | Instala o RealTime (`true`/`false`) |
+| `INSTALL_SOLR` | Instala o Solr (`true`/`false`) |
+| `SOLR_JDK` | JDK usada pelo Solr; no compose atual é `/opt/fluig/jdk-64` |
+| `MYSQL_ROOT_PASSWORD` | Senha root do MySQL |
+| `MYSQL_DATABASE` | Banco criado na primeira subida do MySQL |
+| `FLUIG_DB_HOST` | Host do banco visto pelo Fluig; no compose é `mysql` |
+| `FLUIG_DB_PORT` | Porta do MySQL na rede interna (`3306`) |
+| `FLUIG_DB_NAME` / `FLUIG_DB_USER` / `FLUIG_DB_PASS` | Credenciais usadas pelo Fluig e pelo MySQL |
+| `JAVA_XMS` / `JAVA_XMX` | Heap inicial e máximo da JVM |
+| `LS_HOST` / `LS_PORT` | License Server |
 
-O Fluig armazena arquivos físicos de documentos e artefatos. É **fundamental** mapear volumes para garantir que os dados não sejam perdidos caso o container seja destruído ou atualizado.
+`INSTALL_NODE`, `INSTALL_SOLR`, banco, memória e License Server entram na instalação da imagem. Depois de alterá-los, reconstrua a imagem.
 
-O diretório criado e configurado dentro do container para armazenar o **Volume do Fluig** (arquivos físicos de documentos) é o `/opt/fluig-volume`. No comando de execução acima, o volume Docker `fluig_volume` está sendo montado na (`/opt/fluig-volume`), o que já protege todos os dados do volume e configurações.
+O MySQL publica a porta só no host local: `127.0.0.1:3305`. Dentro da rede Docker o Fluig continua falando com `mysql:3306`.
 
-Certifique-se de que o **Volume de Documentos** definido durante a instalação (no `install.conf.template`) aponte corretamente para este caminho persistido.
+## Build e execução
 
-### 🌐 Acesso à Aplicação
+Na raiz do repositório:
 
-Devido à complexidade do TOTVS Fluig, o servidor pode levar alguns minutos (dependendo do hardware) para iniciar todos os serviços e estar pronto para receber requisições após o comando `docker run`.
-
-Quando a inicialização for concluída, acesse a plataforma pelo navegador:
-```text
-http://localhost:8080
-```
-*(Substitua `localhost` pelo IP do seu Docker Host, se estiver acessando de outra máquina).*
-
-#### 🔑 Primeiro Acesso e Configuração Inicial 
-Ao acessar a plataforma pela primeira vez, faça o login com as credenciais administrativas padrão:
-
-- Usuário: wcmadmin 
-- Senha: adm
-
-Durante o assistente de configuração (Setup) inicial da Empresa, preencha com atenção os seguintes dados vitais para o funcionamento no Docker: 
-	- **Diretório do Volume:** /opt/fluig-volume (Este é o caminho interno do container mapeado para não perder os documentos físicos). 
-	- **Servidor de E-mail:** Para interceptar e testar os e-mails da plataforma de forma segura, aponte as configurações de SMTP para o container do Mailpit. Utilize o Host/Servidor mailpit na porta 1025.
-
-Você pode acessar a caixa de entrada do Mailpit pelo navegador na porta mapeada: http://localhost:8024
-
-### 🕵️ Logs e Troubleshooting
-
-Para acompanhar o processo de inicialização, identificar se a aplicação já subiu ou debugar possíveis erros de conexão com o banco de dados, utilize o comando de logs do Docker:
 ```bash
-docker logs -f fluig-server
+docker compose build fluig
+docker compose up -d
 ```
 
-## 📁 Estrutura de Diretórios Esperada (Contexto do Docker)
+Para reconstruir e recriar o Fluig depois de mudar o `.env` ou o `Dockerfile`:
+
+```bash
+docker compose up -d --build --force-recreate fluig
+```
+
+Para parar o stack sem apagar volumes:
+
+```bash
+docker compose down
+```
+
+`docker compose down -v` remove banco, documentos, deploy e logs persistidos.
+
+O Fluig espera o MySQL ficar saudável antes de iniciar. A subida completa pode levar alguns minutos.
+
+## Acesso
+
+| Recurso | Endereço |
+|---|---|
+| Fluig | http://localhost:8080 |
+| Adminer | http://localhost:8081 |
+| Mailpit | http://localhost:8024 |
+| MySQL no host | `127.0.0.1:3305` |
+| FTP | `localhost:9021` |
+| RealTime | `localhost:7777` |
+| Solr | http://localhost:8983 |
+
+Login inicial:
+
+- Usuário: `wcmadmin`
+- Senha: `adm`
+
+No assistente da empresa:
+
+- **Diretório do volume:** `/opt/fluig-volume`
+- **Servidor de e-mail:** host `mailpit`, porta `1025`
+
+O SMTP do Mailpit na rede Docker é `1025`. No host, a mesma porta está publicada em `1024`.
+
+No Adminer, o servidor padrão é `mysql`. Use o usuário e a senha de `FLUIG_DB_USER` e `FLUIG_DB_PASS`.
+
+## Persistência
+
+| Volume no compose | Caminho no container | Conteúdo |
+|---|---|---|
+| `fluig-volume` | `/opt/fluig-volume` | Documentos físicos |
+| `fluig_deploy` | `/opt/fluig/appserver/standalone/deploy` | Artefatos publicados |
+| `fluig_log` | `/opt/fluig/appserver/standalone/log` | Logs do WildFly |
+| `mysql_data` | `/var/lib/mysql` | Dados do MySQL |
+
+O Docker Compose prefixa esses nomes com o projeto. No diretório deste repositório, o volume de documentos aparece como `fluig_fluig-volume`.
+
+O volume de documentos precisa apontar para `/opt/fluig-volume` no setup da empresa. Sem isso, os arquivos ficam fora do volume mapeado.
+
+## O que a imagem altera na instalação
+
+- O instalador roda em modo silencioso com `setup/config/install.conf.template` e `envsubst`.
+- O `standalone.xml` passa a escutar em `<any-address/>`, para o Fluig aceitar acesso de fora do container.
+- O e-mail da instalação aponta para `mailpit:1025`.
+- OpenOffice fica habilitado.
+- FTP fica na porta `9021`.
+- Depois da instalação, a imagem final descarta o instalador, zips residuais, `jmods` da JDK, headers do Node e documentação do WildFly, CXF e OpenOffice.
+
+`setup/.dockerignore` limita o contexto de build a `start-fluig.sh`, `config/` e `installer/`.
+
+## Logs
+
+```bash
+docker compose logs -f fluig
+docker logs -f fluig-app
+```
+
+Dentro do container, o alias `log` acompanha `/opt/fluig/appserver/standalone/log/server.log`.
+
+O `start-fluig.sh` inicia RealTime, Indexer e WildFly, encaminha o log para o Docker e trata `SIGTERM`/`SIGINT` com parada dos serviços.
+
+## Problemas comuns
+
+**`Conflict. The container name "/fluig-mysql" is already in use`**
+
+O compose fixa os nomes `fluig-app`, `fluig-mysql`, `fluig-adminer` e `fluig-mail`. Só um stack com esses nomes pode existir no Docker. Se o projeto local já estiver no ar, não publique o mesmo compose de novo no Portainer. Pare o stack atual com `docker compose down` antes de subir pelo outro caminho.
+
+**Fluig não conclui o setup ou a licença falha**
+
+Confirme `LS_HOST` e `LS_PORT` no `.env` e se o License Server responde a partir do container.
+
+**Build antigo depois de mudar variáveis**
+
+Banco, heap, Solr, Node e License Server são gravados na instalação. Rode `docker compose build fluig` e recrie o container.
+
+**Pouca memória**
+
+Aumente a RAM do Docker e revise `JAVA_XMX`. O compose reserva 3 GB e limita o Fluig a 6 GB.
+
+## Estrutura
 
 ```text
 .
 ├── docker-compose.yml
+├── .env.exemplo
 ├── .env
+├── LICENSE
 └── setup/
     ├── Dockerfile
-    ├── start-fluig.sh               # Entrypoint script
+    ├── .dockerignore
+    ├── start-fluig.sh
     ├── config/
-    │   └── install.conf.template    # Arquivo modelo com as variáveis
+    │   └── install.conf.template
     └── installer/
-        ├── fluig-installer.jar      # Executável do instalador
-        └── jdk-64/                  # JDK base utilizado pelo instalador
+        ├── fluig-installer.jar
+        ├── jdk-64/
+        ├── packs/
+        ├── wildfly-dist.zip
+        └── openoffice.zip
 ```
 
-## 📝 Customização
+## Customização
 
-Sinta-se à vontade para estender esta imagem modificando o arquivo `install.conf.template` para suportar diferentes bancos de dados (ex: SQL Server, Oracle) ou alterar os parâmetros de performance (heaps do Java) nativos no `standalone.xml`.
+O template em `setup/config/install.conf.template` concentra instalação, banco MySQL, e-mail, FTP, OpenOffice, RealTime e Solr. SQL Server ou Oracle exigem outro driver e outro ajuste desse arquivo.
+
+Memória da JVM no dia a dia também pode ser revista em `JAVA_XMS` e `JAVA_XMX`, com rebuild da imagem.
+
+## Licença
+
+Este repositório está sob a [GNU Lesser General Public License v3.0](https://www.gnu.org/licenses/lgpl-3.0.en.html). O Fluig, o instalador e os pacotes da TOTVS seguem a licença do produto e não fazem parte desta licença de infraestrutura.

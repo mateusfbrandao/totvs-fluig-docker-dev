@@ -11,6 +11,7 @@ services:
         - TZ=${TZ}
         - INSTALL_NODE=${INSTALL_NODE}
         - INSTALL_SOLR=${INSTALL_SOLR}
+        - SOLR_JDK=${SOLR_JDK}
         - JAVA_XMS=${JAVA_XMS}
         - JAVA_XMX=${JAVA_XMX}
         - FLUIG_DB_USER=${FLUIG_DB_USER}
@@ -20,35 +21,32 @@ services:
         - FLUIG_DB_NAME=${FLUIG_DB_NAME}
         - LS_HOST=${LS_HOST}
         - LS_PORT=${LS_PORT}
-    hostname: fluig-app        
+    hostname: fluig-app
     container_name: fluig-app
     environment:
       TZ: ${TZ}
       JAVA_OPTS: >
-        -${JAVA_XMS}
-        -${JAVA_XMX}
-        -XX:+UseG1GC
-        -Dfile.encoding=UTF-8
-        -Duser.timezone=${TZ}
-        -Djava.net.preferIPv4Stack=true
-        -Djava.rmi.server.hostname=fluig-app
-        -Djboss.bind.address=0.0.0.0
+        -${JAVA_XMS} -${JAVA_XMX} -XX:+UseG1GC -Dfile.encoding=UTF-8
+        -Duser.timezone=${TZ} -Djava.net.preferIPv4Stack=true
+        -Djava.rmi.server.hostname=127.0.0.1 -Djboss.bind.address=0.0.0.0
         -Djboss.bind.address.management=0.0.0.0
+        -Dserver.url=http://127.0.0.1:8080 -Dserver.name=fluig-app
+        -Dfluig.host=127.0.0.1 -Dfluig.port=8080
     ulimits:
       nofile:
         soft: 65000
-        hard: 65000    
-    command: >
+        hard: 65000
+    command: |
       bash -c "/usr/local/bin/start-fluig"        
     volumes:
       - fluig-volume:/opt/fluig-volume
       - fluig_deploy:/opt/fluig/appserver/standalone/deploy
-      - fluig_log:/opt/fluig/appserver/standalone/log      
+      - fluig_log:/opt/fluig/appserver/standalone/log
     restart: unless-stopped
     logging:
-      driver: "json-file"
+      driver: json-file
       options:
-        max-size: "50m"
+        max-size: 50m
         max-file: "3"
     ports:
       - 8080:8080 # web
@@ -60,19 +58,20 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-
   mysql:
-    image: mysql:8.0.36
+    image: mysql:8.4.9
     container_name: fluig-mysql
-    command: [
-      "mysqld",
-      "--lower_case_table_names=1",
-      "--character-set-server=utf8mb4",
-      "--collation-server=utf8mb4_general_ci",
-      "--default_storage_engine=InnoDB",
-      "--default-time-zone=${TZ}",
-      "--max_allowed_packet=256M"
-    ]
+    command:
+      - mysqld
+      - --default_storage_engine=InnoDB
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-time-zone=${TZ}
+      - --lower_case_table_names=1
+      - --max_allowed_packet=256M
+      - --transaction-isolation=READ-COMMITTED
+      - --sql-mode=NO_ENGINE_SUBSTITUTION
+      - --mysql-native-password=ON
     restart: unless-stopped
     ports:
       - 127.0.0.1:3305:3306 # O banco fica acessível externamente apenas pela própria máquina host
@@ -83,28 +82,34 @@ services:
       MYSQL_USER: ${FLUIG_DB_USER}
       MYSQL_PASSWORD: ${FLUIG_DB_PASS}
     volumes:
-      - mysql_data:/var/lib/mysql     
+      - mysql_data:/var/lib/mysql
     networks:
       - fluigNetwork
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "${FLUIG_DB_USER}", "-p${FLUIG_DB_PASS}"]
+      test:
+        - CMD
+        - mysqladmin
+        - ping
+        - -h
+        - localhost
+        - -u
+        - ${FLUIG_DB_USER}
+        - -p${FLUIG_DB_PASS}
       interval: 15s
       timeout: 10s
       retries: 5
-      start_period: 30s
-
+      start_period: 60s
   adminer:
     image: adminer:latest
     container_name: fluig-adminer
     restart: unless-stopped
     ports:
-      - "8081:8080"
+      - 8081:8080
     environment:
       TZ: ${TZ}
       ADMINER_DEFAULT_SERVER: mysql
     networks:
       - fluigNetwork
-
   mailpit:
     image: axllent/mailpit:latest
     container_name: fluig-mail
@@ -115,11 +120,9 @@ services:
       - 1024:1025
     networks:
       - fluigNetwork
-
 networks:
   fluigNetwork:
     driver: bridge
-
 volumes:
   fluig-volume:
     driver: local
