@@ -147,10 +147,6 @@ O `start-fluig.sh` inicia RealTime, Indexer e WildFly, encaminha o log para o Do
 
 ## Problemas comuns
 
-**`Conflict. The container name "/fluig-mysql" is already in use`**
-
-O compose fixa os nomes `fluig-app`, `fluig-mysql`, `fluig-adminer` e `fluig-mail`. Só um stack com esses nomes pode existir no Docker. Se o projeto local já estiver no ar, não publique o mesmo compose de novo no Portainer. Pare o stack atual com `docker compose down` antes de subir pelo outro caminho.
-
 **Fluig não conclui o setup ou a licença falha**
 
 Confirme `LS_HOST` e `LS_PORT` no `.env` e se o License Server responde a partir do container.
