@@ -84,6 +84,19 @@ docker compose down
 
 O Fluig espera o MySQL ficar saudável antes de iniciar. A subida completa pode levar alguns minutos.
 
+## Backup e restore
+
+O script `scripts/fluig-backup.sh` gera um backup completo do stack em execução, inclusive quando o deploy foi feito. Crie a pasta backup na raiz pa.
+
+```bash
+./scripts/fluig-backup.sh backup [diretorio-destino]
+./scripts/fluig-backup.sh restore [diretorio-destino]/fluig-<projeto>-<data-hora> --yes
+```
+
+O backup detecta o projeto Compose pelos containers, gera o dump do MySQL, para o stack, grava `docker-compose.yml`, `.env`, imagens e volumes em `backups/`, e sobe o stack de novo.
+
+O restore carrega as imagens, substitui os volumes do mesmo projeto e sobe o stack com `docker compose`. Sem `--yes`, o restore não altera os dados atuais.
+
 ## Acesso
 
 | Recurso | Endereço |
@@ -167,6 +180,8 @@ Aumente a RAM do Docker e revise `JAVA_XMX`. O compose reserva 3 GB e limita o F
 ├── .env.exemplo
 ├── .env
 ├── LICENSE
+├── scripts/
+│   └── fluig-backup.sh
 └── setup/
     ├── Dockerfile
     ├── .dockerignore
