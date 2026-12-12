@@ -5,6 +5,7 @@ Thumbs.db
 .claude/
 .vscode/
 .idea/
+.env
 # --- Diretório do instalador ---
 setup/installer/*
 !setup/installer/.gitkeep
